@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kasir</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#1d2421;--mut:#69736e;--line:#dde2dc;--acc:#1f6f54;--accT:#fff;--warn:#b3402a}
+@media (prefers-color-scheme:dark){:root{--bg:#141a17;--card:#1d2521;--ink:#e8ede9;--mut:#9aa6a0;--line:#2d3833;--acc:#4fb88f;--accT:#0c1411;--warn:#ef8a73}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header b{font-size:17px}
+#st{font-size:12px;color:var(--mut)}
+nav{display:flex;gap:6px;padding:10px 14px}
+nav button{flex:1}
+main{padding:0 14px 90px;max-width:760px;margin:auto}
+button,input{font:inherit;color:inherit}
+button{padding:9px 14px;border:1px solid var(--line);background:var(--card);border-radius:8px;cursor:pointer}
+button.on,button.pri{background:var(--acc);color:var(--accT);border-color:var(--acc)}
+button.del{color:var(--warn)}
+input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);width:100%}
+.row{display:flex;gap:8px;align-items:center}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px;margin:6px 0}
+.item small{color:var(--mut);display:block}
+.low{color:var(--warn)}
+.tot{font-size:20px;font-weight:700}
+h3{margin:18px 0 6px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hide{display:none}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+#modal>div{background:var(--card);padding:16px;border-radius:10px;max-width:340px;width:100%;max-height:90vh;overflow:auto}
+#nota{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+#nota .r{display:flex;justify-content:space-between;gap:8px}
+#nota hr{border:0;border-top:1px dashed var(--mut)}
+#err{background:var(--warn);color:#fff;padding:8px 14px;font-size:13px}
+@media print{body *{visibility:hidden}#nota,#nota *{visibility:visible}#nota{position:absolute;left:0;top:0;width:58mm;color:#000}#modal{background:none}}
+</style>
+</head>
+<body>
+<div id="setup" class="hide" style="max-width:420px;margin:auto;padding:18px">
+  <h2>Hubungkan ke Google Sheet</h2>
+  <p style="color:var(--mut)">Isi sekali di tiap perangkat.</p>
+  <p>URL Web App<input id="c_url" placeholder="https://script.google.com/macros/s/.../exec"></p>
+  <p>Kunci rahasia<input id="c_key" type="password"></p>
+  <p>Nama toko<input id="c_toko"></p>
+  <p>Nama kasir<input id="c_kasir"></p>
+  <button class="pri" onclick="saveCfg()">Simpan dan mulai</button>
+</div>
+
+<div id="app" class="hide">
+  <header><b id="tk">Kasir</b><span><span id="st">…</span> <button onclick="showSetup()" style="padding:4px 8px">Atur</button></span></header>
+  <div id="err" class="hide"></div>
+  <nav>
+    <button data-t="kasir" class="on">Kasir</button>
+    <button data-t="stok">Stok</button>
+    <button data-t="riwayat">Riwayat</button>
+  </nav>
+  <main>
+    <section id="p_kasir">
+      <input id="q" placeholder="Cari produk…" oninput="renderList()">
+      <div id="list"></div>
+      <h3>Keranjang</h3>
+      <div id="cart"></div>
+      <div class="row" style="justify-content:space-between;margin-top:10px"><span>Total</span><span class="tot" id="total">Rp0</span></div>
+      <div class="row" style="margin-top:8px"><input id="bayar" type="number" inputmode="numeric" placeholder="Uang diterima" oninput="renderChange()"><button class="pri" onclick="pay()">Bayar</button></div>
+      <div id="kembali" style="margin-top:6px;color:var(--mut)"></div>
+    </section>
+
+    <section id="p_stok" class="hide">
+      <h3>Tambah / ubah produk</h3>
+      <input type="hidden" id="f_id">
+      <p><input id="f_nama" placeholder="Nama produk"></p>
+      <div class="grid">
+        <input id="f_harga" type="number" inputmode="numeric" placeholder="Harga">
+        <input id="f_stok" type="number" inputmode="numeric" placeholder="Stok">
+        <input id="f_min" type="number" inputmode="numeric" placeholder="Batas stok menipis">
+        <button class="pri" onclick="saveProduct()">Simpan produk</button>
+      </div>
+      <h3>Daftar stok</h3>
+      <div id="stokList"></div>
+    </section>
+
+    <section id="p_riwayat" class="hide">
+      <h3>Penjualan hari ini</h3>
+      <div class="tot" id="hari">Rp0</div>
+      <h3>Transaksi terakhir</h3>
+      <div id="hist"></div>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="hide"><div>
+  <div id="nota"></div>
+  <div class="row" style="margin-top:12px"><button class="pri" onclick="window.print()" style="flex:1">Cetak</button><button onclick="closeNota()" style="flex:1">Tutup</button></div>
+</div></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const rp=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cfg={};try{cfg=JSON.parse(localStorage.getItem('pos')||'{}')}catch(e){}
+let D={produk:[],transaksi:[]},cart={},busy=false,timer;
+
+async function api(body){
+  const r=body
+    ?await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({...body,key:cfg.key})})
+    :await fetch(cfg.url+'?key='+encodeURIComponent(cfg.key));
+  const j=await r.json();
+  if(j.error)throw new Error(j.error);
+  return j;
+}
+function err(m){const e=$('#err');e.textContent=m;e.classList.toggle('hide',!m)}
+
+async function sync(){
+  if(busy)return;
+  try{D=await api();err('');$('#st').textContent='Tersinkron '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});renderAll()}
+  catch(e){err('Gagal sinkron: '+e.message);$('#st').textContent='Offline'}
+}
+async function act(body){
+  busy=true;
+  try{const j=await api(body);D=j;err('');renderAll();return j}
+  catch(e){alert(e.message);return null}
+  finally{busy=false}
+}
+
+function showSetup(){
+  clearInterval(timer);
+  $('#app').classList.add('hide');$('#setup').classList.remove('hide');
+  $('#c_url').value=cfg.url||'';$('#c_key').value=cfg.key||'';$('#c_toko').value=cfg.toko||'';$('#c_kasir').value=cfg.kasir||'';
+}
+function saveCfg(){
+  cfg={url:$('#c_url').value.trim(),key:$('#c_key').value,toko:$('#c_toko').value.trim(),kasir:$('#c_kasir').value.trim()};
+  if(!cfg.url||!cfg.key)return alert('URL dan kunci wajib diisi');
+  try{localStorage.setItem('pos',JSON.stringify(cfg))}catch(e){}
+  start();
+}
+function start(){
+  $('#setup').classList.add('hide');$('#app').classList.remove('hide');
+  $('#tk').textContent=cfg.toko||'Kasir';
+  sync();timer=setInterval(sync,5000);
+}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  ['kasir','stok','riwayat'].forEach(t=>$('#p_'+t).classList.toggle('hide',t!==b.dataset.t));
+});
+
+function renderAll(){renderList();renderCart();renderStok();renderHist()}
+
+function renderList(){
+  const q=$('#q').value.toLowerCase();
+  const l=D.produk.filter(p=>String(p.nama).toLowerCase().includes(q));
+  $('#list').innerHTML=l.length?l.map(p=>`<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · stok <span class="${p.stok<=p.min?'low':''}">${p.stok}</span></small></div><button onclick="add('${p.id}')" ${p.stok<1?'disabled':''}>Tambah</button></div>`).join(''):'<p style="color:var(--mut)">Belum ada produk. Tambahkan di tab Stok.</p>';
+}
+function add(id){
+  const p=D.produk.find(x=>String(x.id)===String(id));
+  if((cart[id]||0)+1>p.stok)return alert('Stok tidak cukup');
+  cart[id]=(cart[id]||0)+1;renderCart();
+}
+function chg(id,d){
+  cart[id]=(cart[id]||0)+d;
+  const p=D.produk.find(x=>String(x.id)===String(id));
+  if(p&&cart[id]>p.stok)cart[id]=p.stok;
+  if(cart[id]<=0)delete cart[id];
+  renderCart();
+}
+function cartItems(){
+  return Object.entries(cart).map(([id,qty])=>{const p=D.produk.find(x=>String(x.id)===String(id));return p?{id:p.id,nama:p.nama,harga:Number(p.harga),qty}:null}).filter(Boolean);
+}
+function renderCart(){
+  const it=cartItems();
+  $('#cart').innerHTML=it.length?it.map(i=>`<div class="item"><div>${esc(i.nama)}<small>${rp(i.harga)} × ${i.qty} = ${rp(i.harga*i.qty)}</small></div><div class="row"><button onclick="chg('${i.id}',-1)">−</button><button onclick="chg('${i.id}',1)">+</button></div></div>`).join(''):'<p style="color:var(--mut)">Keranjang kosong.</p>';
+  $('#total').textContent=rp(it.reduce((s,i)=>s+i.harga*i.qty,0));
+  renderChange();
+}
+function renderChange(){
+  const t=cartItems().reduce((s,i)=>s+i.harga*i.qty,0),b=Number($('#bayar').value||0);
+  $('#kembali').textContent=b?(b>=t?'Kembalian '+rp(b-t):'Kurang '+rp(t-b)):'';
+}
+async function pay(){
+  const items=cartItems();if(!items.length)return alert('Keranjang kosong');
+  const total=items.reduce((s,i)=>s+i.harga*i.qty,0);
+  const bayar=Number($('#bayar').value||0);
+  if(bayar<total)return alert('Uang diterima kurang dari total');
+  const j=await act({action:'sale',kasir:cfg.kasir,items,total,bayar});
+  if(j&&j.last){cart={};$('#bayar').value='';renderCart();showNota(j.last)}
+}
+
+function showNota(t){
+  const d=new Date(Number(t.waktu));
+  $('#nota').innerHTML=`<div style="text-align:center"><b>${esc(cfg.toko||'Toko')}</b><br>${d.toLocaleString('id-ID')}<br>${esc(t.id)}${t.kasir?' · '+esc(t.kasir):''}</div><hr>`
+   +t.items.map(i=>`<div>${esc(i.nama)}</div><div class="r"><span>${i.qty} × ${rp(i.harga)}</span><span>${rp(i.qty*i.harga)}</span></div>`).join('')
+   +`<hr><div class="r"><b>Total</b><b>${rp(t.total)}</b></div><div class="r"><span>Bayar</span><span>${rp(t.bayar)}</span></div><div class="r"><span>Kembali</span><span>${rp(t.kembali)}</span></div><hr><div style="text-align:center">Terima kasih</div>`;
+  $('#modal').classList.remove('hide');
+}
+function closeNota(){$('#modal').classList.add('hide')}
+
+function renderStok(){
+  $('#stokList').innerHTML=D.produk.map(p=>`<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · stok <span class="${p.stok<=p.min?'low':''}">${p.stok}</span>${p.stok<=p.min?' (menipis)':''}</small></div><div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div></div>`).join('')||'<p style="color:var(--mut)">Belum ada produk.</p>';
+}
+function edit(id){
+  const p=D.produk.find(x=>String(x.id)===String(id));
+  $('#f_id').value=p.id;$('#f_nama').value=p.nama;$('#f_harga').value=p.harga;$('#f_stok').value=p.stok;$('#f_min').value=p.min;
+  scrollTo({top:0,behavior:'smooth'});
+}
+async function saveProduct(){
+  const nama=$('#f_nama').value.trim();if(!nama)return alert('Nama produk wajib diisi');
+  const produk={id:$('#f_id').value||'P'+Date.now().toString(36),nama,harga:+$('#f_harga').value||0,stok:+$('#f_stok').value||0,min:+$('#f_min').value||0};
+  if(await act({action:'saveProduct',produk}))['f_id','f_nama','f_harga','f_stok','f_min'].forEach(i=>$('#'+i).value='');
+}
+function del(id){if(confirm('Hapus produk ini?'))act({action:'deleteProduct',id})}
+
+function renderHist(){
+  const today=new Date().toDateString();
+  $('#hari').textContent=rp(D.transaksi.filter(t=>new Date(Number(t.waktu)).toDateString()===today).reduce((s,t)=>s+Number(t.total),0));
+  $('#hist').innerHTML=D.transaksi.map(t=>`<div class="item"><div>${new Date(Number(t.waktu)).toLocaleString('id-ID')}<small>${t.items.length} jenis · ${esc(t.kasir||'')}</small></div><div class="row"><b>${rp(t.total)}</b><button onclick='showNota(${JSON.stringify(t).replace(/'/g,"&#39;")})'>Nota</button></div></div>`).join('')||'<p style="color:var(--mut)">Belum ada transaksi.</p>';
+}
+
+cfg.url&&cfg.key?start():showSetup();
+</script>
+</body>
+</html>
