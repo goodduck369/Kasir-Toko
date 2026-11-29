@@ -44,9 +44,9 @@ h3{margin:18px 0 6px}
   <h2>Hubungkan ke Google Sheet</h2>
   <p style="color:var(--mut)">Isi sekali di tiap perangkat.</p>
   <p>URL Web App<input id="c_url" placeholder="https://script.google.com/macros/s/.../exec"></p>
-  <p>Kunci rahasia<input id="c_key" type="password"></p>
+  <p>Nama akun<input id="c_user" autocapitalize="none" placeholder="mis. master"></p>
+  <p>Sandi<input id="c_key" type="password"></p>
   <p>Nama toko<input id="c_toko"></p>
-  <p>Nama kasir<input id="c_kasir"></p>
   <button class="pri" onclick="saveCfg()">Simpan dan mulai</button>
 </div>
 
@@ -70,6 +70,7 @@ h3{margin:18px 0 6px}
     </section>
 
     <section id="p_stok" class="hide">
+      <div id="stokForm">
       <h3>Tambah / ubah produk</h3>
       <input type="hidden" id="f_id">
       <p><input id="f_nama" placeholder="Nama produk"></p>
@@ -83,6 +84,7 @@ h3{margin:18px 0 6px}
         <button onclick="addVar()">+ Tambah varian</button>
         <button class="pri" onclick="saveProduct()">Simpan produk</button>
         <button onclick="resetForm()">Batal</button>
+      </div>
       </div>
       <h3>Daftar stok</h3>
       <div id="stokList"></div>
@@ -111,8 +113,8 @@ let D={produk:[],transaksi:[]},cart={},busy=false,timer;
 
 async function api(body){
   const r=body
-    ?await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({...body,key:cfg.key})})
-    :await fetch(cfg.url+'?key='+encodeURIComponent(cfg.key));
+    ?await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({...body,user:cfg.user,key:cfg.key})})
+    :await fetch(cfg.url+'?user='+encodeURIComponent(cfg.user)+'&key='+encodeURIComponent(cfg.key));
   const j=await r.json();
   if(j.error)throw new Error(j.error);
   return j;
@@ -121,7 +123,7 @@ function err(m){const e=$('#err');e.textContent=m;e.classList.toggle('hide',!m)}
 
 async function sync(){
   if(busy)return;
-  try{D=await api();err('');$('#st').textContent='Tersinkron '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});renderAll()}
+  try{D=await api();err('');$('#st').textContent=(D.me?D.me.nama+' ('+D.me.peran+') · ':'')+'Tersinkron '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});renderAll()}
   catch(e){err('Gagal sinkron: '+e.message);$('#st').textContent='Offline'}
 }
 async function act(body){
@@ -134,11 +136,11 @@ async function act(body){
 function showSetup(){
   clearInterval(timer);
   $('#app').classList.add('hide');$('#setup').classList.remove('hide');
-  $('#c_url').value=cfg.url||'';$('#c_key').value=cfg.key||'';$('#c_toko').value=cfg.toko||'';$('#c_kasir').value=cfg.kasir||'';
+  $('#c_url').value=cfg.url||'';$('#c_user').value=cfg.user||'';$('#c_key').value=cfg.key||'';$('#c_toko').value=cfg.toko||'';
 }
 function saveCfg(){
-  cfg={url:$('#c_url').value.trim(),key:$('#c_key').value,toko:$('#c_toko').value.trim(),kasir:$('#c_kasir').value.trim()};
-  if(!cfg.url||!cfg.key)return alert('URL dan kunci wajib diisi');
+  cfg={url:$('#c_url').value.trim(),user:$('#c_user').value.trim(),key:$('#c_key').value,toko:$('#c_toko').value.trim()};
+  if(!cfg.url||!cfg.user||!cfg.key)return alert('URL, nama akun, dan sandi wajib diisi');
   try{localStorage.setItem('pos',JSON.stringify(cfg))}catch(e){}
   start();
 }
@@ -153,7 +155,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   ['kasir','stok','riwayat'].forEach(t=>$('#p_'+t).classList.toggle('hide',t!==b.dataset.t));
 });
 
-function renderAll(){renderList();renderCart();renderStok();renderHist()}
+const isM=()=>!!(D.me&&D.me.peran==='master');
+function renderAll(){$('#stokForm').classList.toggle('hide',!isM());renderList();renderCart();renderStok();renderHist()}
 
 const enc=s=>encodeURIComponent(s).replace(/'/g,'%27');
 const ck=(id,vr)=>id+'|'+(vr||'');
@@ -202,7 +205,7 @@ async function pay(){
   const total=items.reduce((s,i)=>s+i.harga*i.qty,0);
   const bayar=Number($('#bayar').value||0);
   if(bayar<total)return alert('Uang diterima kurang dari total');
-  const j=await act({action:'sale',kasir:cfg.kasir,items,total,bayar});
+  const j=await act({action:'sale',items,total,bayar});
   if(j&&j.last){cart={};$('#bayar').value='';renderCart();showNota(j.last)}
 }
 
@@ -219,7 +222,7 @@ function renderStok(){
   $('#stokList').innerHTML=D.produk.map(p=>{
     const vs=p.varian||[],low=!vs.length&&p.stok<=p.min;
     const det=vs.length?vs.map(v=>`${esc(v.n)} <span class="${v.s<=p.min?'low':''}">${v.s}</span>`).join(' · '):`stok <span class="${low?'low':''}">${p.stok}</span>${low?' (menipis)':''}`;
-    return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · ${det}</small></div><div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div></div>`;
+    return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · ${det}</small></div>${isM()?`<div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div>`:''}</div>`;
   }).join('')||'<p style="color:var(--mut)">Belum ada produk.</p>';
 }
 function updStok(){$('#f_stok').classList.toggle('hide',!!document.querySelector('.vrow'))}
@@ -252,7 +255,7 @@ function renderHist(){
   $('#hist').innerHTML=D.transaksi.map(t=>`<div class="item"><div>${new Date(Number(t.waktu)).toLocaleString('id-ID')}<small>${t.items.length} jenis · ${esc(t.kasir||'')}</small></div><div class="row"><b>${rp(t.total)}</b><button onclick='showNota(${JSON.stringify(t).replace(/'/g,"&#39;")})'>Nota</button></div></div>`).join('')||'<p style="color:var(--mut)">Belum ada transaksi.</p>';
 }
 
-cfg.url&&cfg.key?start():showSetup();
+cfg.url&&cfg.user&&cfg.key?start():showSetup();
 </script>
 </body>
 </html>
