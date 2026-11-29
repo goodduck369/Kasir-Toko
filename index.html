@@ -20,6 +20,7 @@ button{padding:9px 14px;border:1px solid var(--line);background:var(--card);bord
 button.on,button.pri{background:var(--acc);color:var(--accT);border-color:var(--acc)}
 button.del{color:var(--warn)}
 input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);width:100%}
+select{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);width:100%;font:inherit;color:inherit}
 .row{display:flex;gap:8px;align-items:center}
 .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px;margin:6px 0}
 .item small{color:var(--mut);display:block}
@@ -67,6 +68,11 @@ h3{margin:18px 0 6px}
       <h3>Keranjang</h3>
       <div id="cart"></div>
       <div class="row" style="justify-content:space-between;margin-top:10px"><span>Total</span><span class="tot" id="total">Rp0</span></div>
+      <div style="margin-top:10px"><small style="color:var(--mut)">Metode pembayaran</small>
+        <select id="metode" onchange="renderMetode()"><option>Cash</option><option>Transfer</option><option>QRIS</option><option>EDC</option><option>Lain-lain</option></select>
+        <select id="rinci" class="hide" style="margin-top:6px"></select>
+        <input id="lain" class="hide" maxlength="60" placeholder="Tulis metode pembayaran" style="margin-top:6px">
+      </div>
       <div class="row" style="margin-top:8px"><input id="bayar" type="number" inputmode="numeric" placeholder="Uang diterima" oninput="renderChange()"><button class="pri" onclick="pay()">Bayar</button></div>
       <div id="kembali" style="margin-top:6px;color:var(--mut)"></div>
     </section>
@@ -96,6 +102,7 @@ h3{margin:18px 0 6px}
     <section id="p_riwayat" class="hide">
       <h3>Penjualan hari ini</h3>
       <div class="tot" id="hari">Rp0</div>
+      <div id="perMetode" style="color:var(--mut);font-size:13px;margin-top:2px"></div>
       <div id="untungWrap" class="hide"><h3>Keuntungan hari ini</h3><div class="tot" id="untungHari">Rp0</div></div>
       <h3>Transaksi terakhir</h3>
       <div id="hist"></div>
@@ -204,23 +211,37 @@ function renderCart(){
   renderChange();
 }
 function renderChange(){
+  if($('#metode').value!=='Cash'){$('#kembali').textContent='';return}
   const t=cartItems().reduce((s,i)=>s+i.harga*i.qty,0),b=Number($('#bayar').value||0);
   $('#kembali').textContent=b?(b>=t?'Kembalian '+rp(b-t):'Kurang '+rp(t-b)):'';
+}
+const METODE={'Cash':null,'Transfer':['BCA','Mandiri','BRI','Jenius'],'QRIS':null,'EDC':['BCA','Mandiri','BRI'],'Lain-lain':'manual'};
+const mtxt=t=>t.metode?t.metode+(t.rincian?' - '+t.rincian:''):'';
+function renderMetode(){
+  const m=$('#metode').value,o=METODE[m],r=$('#rinci'),arr=Array.isArray(o);
+  r.classList.toggle('hide',!arr);
+  if(arr)r.innerHTML='<option value="">'+(m==='Transfer'?'Pilih bank…':'Pilih mesin EDC…')+'</option>'+o.map(x=>`<option>${x}</option>`).join('');
+  $('#lain').classList.toggle('hide',o!=='manual');
+  $('#bayar').classList.toggle('hide',m!=='Cash');
+  renderChange();
 }
 async function pay(){
   const items=cartItems();if(!items.length)return alert('Keranjang kosong');
   const total=items.reduce((s,i)=>s+i.harga*i.qty,0);
-  const bayar=Number($('#bayar').value||0);
+  const metode=$('#metode').value,o=METODE[metode];let rincian='';
+  if(Array.isArray(o)){rincian=$('#rinci').value;if(!rincian)return alert(metode==='Transfer'?'Pilih bank tujuan transfer':'Pilih mesin EDC')}
+  else if(o==='manual'){rincian=$('#lain').value.trim();if(!rincian)return alert('Tulis metode pembayarannya')}
+  const bayar=metode==='Cash'?Number($('#bayar').value||0):total;
   if(bayar<total)return alert('Uang diterima kurang dari total');
-  const j=await act({action:'sale',items,total,bayar});
-  if(j&&j.last){cart={};$('#bayar').value='';renderCart();showNota(j.last)}
+  const j=await act({action:'sale',items,total,bayar,metode,rincian});
+  if(j&&j.last){cart={};$('#bayar').value='';$('#metode').value='Cash';$('#lain').value='';renderMetode();renderCart();showNota(j.last)}
 }
 
 function showNota(t){
   const d=new Date(Number(t.waktu));
   $('#nota').innerHTML=`<div style="text-align:center"><b>${esc(cfg.toko||'Toko')}</b><br>${d.toLocaleString('id-ID')}<br>${esc(t.id)}${t.kasir?' · '+esc(t.kasir):''}</div><hr>`
    +t.items.map(i=>`<div>${esc(dn(i))}</div><div class="r"><span>${i.qty} × ${rp(i.harga)}</span><span>${rp(i.qty*i.harga)}</span></div>`).join('')
-   +`<hr><div class="r"><b>Total</b><b>${rp(t.total)}</b></div><div class="r"><span>Bayar</span><span>${rp(t.bayar)}</span></div><div class="r"><span>Kembali</span><span>${rp(t.kembali)}</span></div><hr><div style="text-align:center">Terima kasih</div>`;
+   +`<hr><div class="r"><b>Total</b><b>${rp(t.total)}</b></div>${t.metode?`<div class="r"><span>Metode</span><span>${esc(mtxt(t))}</span></div>`:''}<div class="r"><span>Bayar</span><span>${rp(t.bayar)}</span></div><div class="r"><span>Kembali</span><span>${rp(t.kembali)}</span></div><hr><div style="text-align:center">Terima kasih</div>`;
   $('#modal').classList.remove('hide');
 }
 function closeNota(){$('#modal').classList.add('hide')}
@@ -260,9 +281,11 @@ function del(id){if(confirm('Hapus produk ini?'))act({action:'deleteProduct',id}
 function renderHist(){
   const today=new Date().toDateString(),hr=D.transaksi.filter(t=>new Date(Number(t.waktu)).toDateString()===today);
   $('#hari').textContent=rp(hr.reduce((s,t)=>s+Number(t.total),0));
+  const pm={};hr.forEach(t=>{if(t.metode)pm[t.metode]=(pm[t.metode]||0)+Number(t.total)});
+  $('#perMetode').textContent=Object.entries(pm).map(([k,v])=>k+' '+rp(v)).join(' · ');
   $('#untungWrap').classList.toggle('hide',!isM());
   $('#untungHari').textContent=rp(hr.reduce((s,t)=>s+(Number(t.untung)||0),0));
-  $('#hist').innerHTML=D.transaksi.map(t=>`<div class="item"><div>${new Date(Number(t.waktu)).toLocaleString('id-ID')}<small>${t.items.length} jenis · ${esc(t.kasir||'')}${isM()&&t.untung!==''&&t.untung!=null?' · untung '+rp(t.untung):''}</small></div><div class="row"><b>${rp(t.total)}</b><button onclick='showNota(${JSON.stringify(t).replace(/'/g,"&#39;")})'>Nota</button></div></div>`).join('')||'<p style="color:var(--mut)">Belum ada transaksi.</p>';
+  $('#hist').innerHTML=D.transaksi.map(t=>`<div class="item"><div>${new Date(Number(t.waktu)).toLocaleString('id-ID')}<small>${t.items.length} jenis · ${esc(t.kasir||'')}${t.metode?' · '+esc(mtxt(t)):''}${isM()&&t.untung!==''&&t.untung!=null?' · untung '+rp(t.untung):''}</small></div><div class="row"><b>${rp(t.total)}</b><button onclick='showNota(${JSON.stringify(t).replace(/'/g,"&#39;")})'>Nota</button></div></div>`).join('')||'<p style="color:var(--mut)">Belum ada transaksi.</p>';
 }
 
 cfg.url&&cfg.user&&cfg.key?start():showSetup();
