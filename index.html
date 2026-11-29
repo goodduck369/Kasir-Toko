@@ -24,6 +24,8 @@ input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background
 .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px;margin:6px 0}
 .item small{color:var(--mut);display:block}
 .low{color:var(--warn)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.vrow{margin-top:6px}
 .tot{font-size:20px;font-weight:700}
 h3{margin:18px 0 6px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -73,9 +75,14 @@ h3{margin:18px 0 6px}
       <p><input id="f_nama" placeholder="Nama produk"></p>
       <div class="grid">
         <input id="f_harga" type="number" inputmode="numeric" placeholder="Harga">
-        <input id="f_stok" type="number" inputmode="numeric" placeholder="Stok">
         <input id="f_min" type="number" inputmode="numeric" placeholder="Batas stok menipis">
+        <input id="f_stok" type="number" inputmode="numeric" placeholder="Stok (jika tanpa varian)">
+      </div>
+      <div id="vars"></div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap">
+        <button onclick="addVar()">+ Tambah varian</button>
         <button class="pri" onclick="saveProduct()">Simpan produk</button>
+        <button onclick="resetForm()">Batal</button>
       </div>
       <h3>Daftar stok</h3>
       <div id="stokList"></div>
@@ -148,29 +155,41 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 
 function renderAll(){renderList();renderCart();renderStok();renderHist()}
 
+const enc=s=>encodeURIComponent(s).replace(/'/g,'%27');
+const ck=(id,vr)=>id+'|'+(vr||'');
+const dn=i=>i.nama+(i.vr?' - '+i.vr:'');
+const findP=id=>D.produk.find(x=>String(x.id)===String(id));
+function avail(p,vr){if(!p)return 0;if(vr){const v=(p.varian||[]).find(y=>y.n===vr);return v?v.s:0}return p.stok}
 function renderList(){
   const q=$('#q').value.toLowerCase();
   const l=D.produk.filter(p=>String(p.nama).toLowerCase().includes(q));
-  $('#list').innerHTML=l.length?l.map(p=>`<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · stok <span class="${p.stok<=p.min?'low':''}">${p.stok}</span></small></div><button onclick="add('${p.id}')" ${p.stok<1?'disabled':''}>Tambah</button></div>`).join(''):'<p style="color:var(--mut)">Belum ada produk. Tambahkan di tab Stok.</p>';
+  $('#list').innerHTML=l.length?l.map(p=>{
+    const vs=p.varian||[];
+    if(!vs.length)return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · stok <span class="${p.stok<=p.min?'low':''}">${p.stok}</span></small></div><button onclick="add('${p.id}','')" ${p.stok<1?'disabled':''}>Tambah</button></div>`;
+    return `<div class="item" style="display:block"><div>${esc(p.nama)}<small>${rp(p.harga)} · total stok ${p.stok}</small></div><div class="chips">${vs.map(v=>`<button onclick="add('${p.id}','${enc(v.n)}')" ${v.s<1?'disabled':''}>${esc(v.n)} <span class="${v.s<=p.min?'low':''}">(${v.s})</span></button>`).join('')}</div></div>`;
+  }).join(''):'<p style="color:var(--mut)">Belum ada produk. Tambahkan di tab Stok.</p>';
 }
-function add(id){
-  const p=D.produk.find(x=>String(x.id)===String(id));
-  if((cart[id]||0)+1>p.stok)return alert('Stok tidak cukup');
-  cart[id]=(cart[id]||0)+1;renderCart();
+function add(id,e){
+  const vr=decodeURIComponent(e),k=ck(id,vr);
+  if((cart[k]||0)+1>avail(findP(id),vr))return alert('Stok tidak cukup');
+  cart[k]=(cart[k]||0)+1;renderCart();
 }
-function chg(id,d){
-  cart[id]=(cart[id]||0)+d;
-  const p=D.produk.find(x=>String(x.id)===String(id));
-  if(p&&cart[id]>p.stok)cart[id]=p.stok;
-  if(cart[id]<=0)delete cart[id];
+function chg(e,d){
+  const k=decodeURIComponent(e),x=k.indexOf('|');
+  const av=avail(findP(k.slice(0,x)),k.slice(x+1));
+  cart[k]=Math.min((cart[k]||0)+d,av);
+  if(cart[k]<=0)delete cart[k];
   renderCart();
 }
 function cartItems(){
-  return Object.entries(cart).map(([id,qty])=>{const p=D.produk.find(x=>String(x.id)===String(id));return p?{id:p.id,nama:p.nama,harga:Number(p.harga),qty}:null}).filter(Boolean);
+  return Object.entries(cart).map(([k,qty])=>{
+    const x=k.indexOf('|'),p=findP(k.slice(0,x));
+    return p?{id:p.id,nama:p.nama,vr:k.slice(x+1),harga:Number(p.harga),qty}:null;
+  }).filter(Boolean);
 }
 function renderCart(){
   const it=cartItems();
-  $('#cart').innerHTML=it.length?it.map(i=>`<div class="item"><div>${esc(i.nama)}<small>${rp(i.harga)} × ${i.qty} = ${rp(i.harga*i.qty)}</small></div><div class="row"><button onclick="chg('${i.id}',-1)">−</button><button onclick="chg('${i.id}',1)">+</button></div></div>`).join(''):'<p style="color:var(--mut)">Keranjang kosong.</p>';
+  $('#cart').innerHTML=it.length?it.map(i=>{const k=enc(ck(i.id,i.vr));return `<div class="item"><div>${esc(dn(i))}<small>${rp(i.harga)} × ${i.qty} = ${rp(i.harga*i.qty)}</small></div><div class="row"><button onclick="chg('${k}',-1)">−</button><button onclick="chg('${k}',1)">+</button></div></div>`}).join(''):'<p style="color:var(--mut)">Keranjang kosong.</p>';
   $('#total').textContent=rp(it.reduce((s,i)=>s+i.harga*i.qty,0));
   renderChange();
 }
@@ -190,24 +209,40 @@ async function pay(){
 function showNota(t){
   const d=new Date(Number(t.waktu));
   $('#nota').innerHTML=`<div style="text-align:center"><b>${esc(cfg.toko||'Toko')}</b><br>${d.toLocaleString('id-ID')}<br>${esc(t.id)}${t.kasir?' · '+esc(t.kasir):''}</div><hr>`
-   +t.items.map(i=>`<div>${esc(i.nama)}</div><div class="r"><span>${i.qty} × ${rp(i.harga)}</span><span>${rp(i.qty*i.harga)}</span></div>`).join('')
+   +t.items.map(i=>`<div>${esc(dn(i))}</div><div class="r"><span>${i.qty} × ${rp(i.harga)}</span><span>${rp(i.qty*i.harga)}</span></div>`).join('')
    +`<hr><div class="r"><b>Total</b><b>${rp(t.total)}</b></div><div class="r"><span>Bayar</span><span>${rp(t.bayar)}</span></div><div class="r"><span>Kembali</span><span>${rp(t.kembali)}</span></div><hr><div style="text-align:center">Terima kasih</div>`;
   $('#modal').classList.remove('hide');
 }
 function closeNota(){$('#modal').classList.add('hide')}
 
 function renderStok(){
-  $('#stokList').innerHTML=D.produk.map(p=>`<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · stok <span class="${p.stok<=p.min?'low':''}">${p.stok}</span>${p.stok<=p.min?' (menipis)':''}</small></div><div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div></div>`).join('')||'<p style="color:var(--mut)">Belum ada produk.</p>';
+  $('#stokList').innerHTML=D.produk.map(p=>{
+    const vs=p.varian||[],low=!vs.length&&p.stok<=p.min;
+    const det=vs.length?vs.map(v=>`${esc(v.n)} <span class="${v.s<=p.min?'low':''}">${v.s}</span>`).join(' · '):`stok <span class="${low?'low':''}">${p.stok}</span>${low?' (menipis)':''}`;
+    return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · ${det}</small></div><div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div></div>`;
+  }).join('')||'<p style="color:var(--mut)">Belum ada produk.</p>';
 }
+function updStok(){$('#f_stok').classList.toggle('hide',!!document.querySelector('.vrow'))}
+function addVar(n,st){
+  const d=document.createElement('div');d.className='row vrow';
+  d.innerHTML='<input class="vn" placeholder="Varian (mis. Merah)"><input class="vs" type="number" inputmode="numeric" placeholder="Stok" style="max-width:110px"><button class="del" type="button">×</button>';
+  d.querySelector('.vn').value=n||'';d.querySelector('.vs').value=st===undefined?'':st;
+  d.querySelector('button').onclick=()=>{d.remove();updStok()};
+  $('#vars').appendChild(d);updStok();
+}
+function resetForm(){['f_id','f_nama','f_harga','f_stok','f_min'].forEach(i=>$('#'+i).value='');$('#vars').innerHTML='';updStok()}
 function edit(id){
-  const p=D.produk.find(x=>String(x.id)===String(id));
+  const p=findP(id);resetForm();
   $('#f_id').value=p.id;$('#f_nama').value=p.nama;$('#f_harga').value=p.harga;$('#f_stok').value=p.stok;$('#f_min').value=p.min;
+  (p.varian||[]).forEach(v=>addVar(v.n,v.s));updStok();
   scrollTo({top:0,behavior:'smooth'});
 }
 async function saveProduct(){
   const nama=$('#f_nama').value.trim();if(!nama)return alert('Nama produk wajib diisi');
-  const produk={id:$('#f_id').value||'P'+Date.now().toString(36),nama,harga:+$('#f_harga').value||0,stok:+$('#f_stok').value||0,min:+$('#f_min').value||0};
-  if(await act({action:'saveProduct',produk}))['f_id','f_nama','f_harga','f_stok','f_min'].forEach(i=>$('#'+i).value='');
+  const varian=[...document.querySelectorAll('.vrow')].map(r=>({n:r.querySelector('.vn').value.trim(),s:+r.querySelector('.vs').value||0})).filter(x=>x.n);
+  if(new Set(varian.map(x=>x.n.toLowerCase())).size<varian.length)return alert('Nama varian tidak boleh kembar');
+  const produk={id:$('#f_id').value||'P'+Date.now().toString(36),nama,harga:+$('#f_harga').value||0,stok:+$('#f_stok').value||0,min:+$('#f_min').value||0,varian};
+  if(await act({action:'saveProduct',produk}))resetForm();
 }
 function del(id){if(confirm('Hapus produk ini?'))act({action:'deleteProduct',id})}
 
