@@ -25,7 +25,9 @@ input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background
 .item small{color:var(--mut);display:block}
 .low{color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.vrow{margin-top:6px}
+.vrow{margin-top:8px;flex-wrap:wrap;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.vrow .vn{flex:1 1 100%}
+.vrow .n{flex:1 1 70px;min-width:0}
 .tot{font-size:20px;font-weight:700}
 h3{margin:18px 0 6px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -164,6 +166,9 @@ const enc=s=>encodeURIComponent(s).replace(/'/g,'%27');
 const ck=(id,vr)=>id+'|'+(vr||'');
 const dn=i=>i.nama+(i.vr?' - '+i.vr:'');
 const findP=id=>D.produk.find(x=>String(x.id)===String(id));
+const vh=(p,v)=>v&&Number(v.h)>0?Number(v.h):Number(p.harga);
+const priceOf=(p,vr)=>vh(p,vr?(p.varian||[]).find(y=>y.n===vr):null);
+function rng(p){const vs=p.varian||[];if(!vs.length)return rp(p.harga);const a=vs.map(v=>vh(p,v)),lo=Math.min(...a),hi=Math.max(...a);return lo===hi?rp(lo):rp(lo)+' – '+rp(hi)}
 function avail(p,vr){if(!p)return 0;if(vr){const v=(p.varian||[]).find(y=>y.n===vr);return v?v.s:0}return p.stok}
 function renderList(){
   const q=$('#q').value.toLowerCase();
@@ -171,7 +176,7 @@ function renderList(){
   $('#list').innerHTML=l.length?l.map(p=>{
     const vs=p.varian||[];
     if(!vs.length)return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)} · stok <span class="${p.stok<=p.min?'low':''}">${p.stok}</span></small></div><button onclick="add('${p.id}','')" ${p.stok<1?'disabled':''}>Tambah</button></div>`;
-    return `<div class="item" style="display:block"><div>${esc(p.nama)}<small>${rp(p.harga)} · total stok ${p.stok}</small></div><div class="chips">${vs.map(v=>`<button onclick="add('${p.id}','${enc(v.n)}')" ${v.s<1?'disabled':''}>${esc(v.n)} <span class="${v.s<=p.min?'low':''}">(${v.s})</span></button>`).join('')}</div></div>`;
+    return `<div class="item" style="display:block"><div>${esc(p.nama)}<small>${rng(p)} · total stok ${p.stok}</small></div><div class="chips">${vs.map(v=>`<button onclick="add('${p.id}','${enc(v.n)}')" ${v.s<1?'disabled':''}>${esc(v.n)} · ${rp(vh(p,v))} <span class="${v.s<=p.min?'low':''}">(${v.s})</span></button>`).join('')}</div></div>`;
   }).join(''):'<p style="color:var(--mut)">Belum ada produk. Tambahkan di tab Stok.</p>';
 }
 function add(id,e){
@@ -189,7 +194,7 @@ function chg(e,d){
 function cartItems(){
   return Object.entries(cart).map(([k,qty])=>{
     const x=k.indexOf('|'),p=findP(k.slice(0,x));
-    return p?{id:p.id,nama:p.nama,vr:k.slice(x+1),harga:Number(p.harga),qty}:null;
+    return p?{id:p.id,nama:p.nama,vr:k.slice(x+1),harga:priceOf(p,k.slice(x+1)),qty}:null;
   }).filter(Boolean);
 }
 function renderCart(){
@@ -223,15 +228,15 @@ function closeNota(){$('#modal').classList.add('hide')}
 function renderStok(){
   $('#stokList').innerHTML=D.produk.map(p=>{
     const vs=p.varian||[],low=!vs.length&&p.stok<=p.min;
-    const det=vs.length?vs.map(v=>`${esc(v.n)} <span class="${v.s<=p.min?'low':''}">${v.s}</span>${isM()&&v.m!=null?' (modal '+rp(v.m)+')':''}`).join(' · '):`stok <span class="${low?'low':''}">${p.stok}</span>${low?' (menipis)':''}`;
-    return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)}${isM()&&!vs.length?' (modal '+rp(p.modal)+')':''} · ${det}</small></div>${isM()?`<div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div>`:''}</div>`;
+    const det=vs.length?vs.map(v=>`${esc(v.n)}: ${rp(vh(p,v))}, stok <span class="${v.s<=p.min?'low':''}">${v.s}</span>${isM()&&v.m!=null?' (modal '+rp(v.m)+')':''}`).join(' · '):`stok <span class="${low?'low':''}">${p.stok}</span>${low?' (menipis)':''}`;
+    return `<div class="item"><div>${esc(p.nama)}<small>${vs.length?'':rp(p.harga)+(isM()?' (modal '+rp(p.modal)+')':'')+' · '}${det}</small></div>${isM()?`<div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div>`:''}</div>`;
   }).join('')||'<p style="color:var(--mut)">Belum ada produk.</p>';
 }
-function updStok(){const h=!!document.querySelector('.vrow');$('#f_stok').classList.toggle('hide',h);$('#f_modal').classList.toggle('hide',h)}
-function addVar(n,st,m){
+function updStok(){const h=!!document.querySelector('.vrow');$('#f_stok').classList.toggle('hide',h);$('#f_modal').classList.toggle('hide',h);$('#f_harga').classList.toggle('hide',h)}
+function addVar(n,st,m,h){
   const d=document.createElement('div');d.className='row vrow';
-  d.innerHTML='<input class="vn" placeholder="Varian (mis. Merah)"><input class="vm" type="number" inputmode="numeric" placeholder="Modal" style="max-width:105px"><input class="vs" type="number" inputmode="numeric" placeholder="Stok" style="max-width:80px"><button class="del" type="button">×</button>';
-  d.querySelector('.vn').value=n||'';d.querySelector('.vm').value=m==null?'':m;d.querySelector('.vs').value=st===undefined?'':st;
+  d.innerHTML='<input class="vn" placeholder="Varian (mis. Merah)"><input class="vh n" type="number" inputmode="numeric" placeholder="Harga jual"><input class="vm n" type="number" inputmode="numeric" placeholder="Modal"><input class="vs n" type="number" inputmode="numeric" placeholder="Stok"><button class="del" type="button">×</button>';
+  d.querySelector('.vn').value=n||'';d.querySelector('.vh').value=h==null?'':h;d.querySelector('.vm').value=m==null?'':m;d.querySelector('.vs').value=st===undefined?'':st;
   d.querySelector('button').onclick=()=>{d.remove();updStok()};
   $('#vars').appendChild(d);updStok();
 }
@@ -239,13 +244,14 @@ function resetForm(){['f_id','f_nama','f_harga','f_modal','f_stok','f_min'].forE
 function edit(id){
   const p=findP(id);resetForm();
   $('#f_id').value=p.id;$('#f_nama').value=p.nama;$('#f_harga').value=p.harga;$('#f_stok').value=p.stok;$('#f_min').value=p.min;$('#f_modal').value=p.modal||'';
-  (p.varian||[]).forEach(v=>addVar(v.n,v.s,v.m!=null?v.m:p.modal));updStok();
+  (p.varian||[]).forEach(v=>addVar(v.n,v.s,v.m!=null?v.m:p.modal,v.h!=null?v.h:p.harga));updStok();
   scrollTo({top:0,behavior:'smooth'});
 }
 async function saveProduct(){
   const nama=$('#f_nama').value.trim();if(!nama)return alert('Nama produk wajib diisi');
-  const varian=[...document.querySelectorAll('.vrow')].map(r=>({n:r.querySelector('.vn').value.trim(),s:+r.querySelector('.vs').value||0,m:+r.querySelector('.vm').value||0})).filter(x=>x.n);
+  const varian=[...document.querySelectorAll('.vrow')].map(r=>({n:r.querySelector('.vn').value.trim(),s:+r.querySelector('.vs').value||0,m:+r.querySelector('.vm').value||0,h:+r.querySelector('.vh').value||0})).filter(x=>x.n);
   if(new Set(varian.map(x=>x.n.toLowerCase())).size<varian.length)return alert('Nama varian tidak boleh kembar');
+  if(varian.some(x=>!x.h))return alert('Isi harga jual untuk setiap varian');
   const produk={id:$('#f_id').value||'P'+Date.now().toString(36),nama,harga:+$('#f_harga').value||0,stok:+$('#f_stok').value||0,min:+$('#f_min').value||0,modal:+$('#f_modal').value||0,varian};
   if(await act({action:'saveProduct',produk}))resetForm();
 }
