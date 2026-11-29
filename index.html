@@ -223,15 +223,15 @@ function closeNota(){$('#modal').classList.add('hide')}
 function renderStok(){
   $('#stokList').innerHTML=D.produk.map(p=>{
     const vs=p.varian||[],low=!vs.length&&p.stok<=p.min;
-    const det=vs.length?vs.map(v=>`${esc(v.n)} <span class="${v.s<=p.min?'low':''}">${v.s}</span>`).join(' · '):`stok <span class="${low?'low':''}">${p.stok}</span>${low?' (menipis)':''}`;
-    return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)}${isM()?' (modal '+rp(p.modal)+')':''} · ${det}</small></div>${isM()?`<div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div>`:''}</div>`;
+    const det=vs.length?vs.map(v=>`${esc(v.n)} <span class="${v.s<=p.min?'low':''}">${v.s}</span>${isM()&&v.m!=null?' (modal '+rp(v.m)+')':''}`).join(' · '):`stok <span class="${low?'low':''}">${p.stok}</span>${low?' (menipis)':''}`;
+    return `<div class="item"><div>${esc(p.nama)}<small>${rp(p.harga)}${isM()&&!vs.length?' (modal '+rp(p.modal)+')':''} · ${det}</small></div>${isM()?`<div class="row"><button onclick="edit('${p.id}')">Ubah</button><button class="del" onclick="del('${p.id}')">Hapus</button></div>`:''}</div>`;
   }).join('')||'<p style="color:var(--mut)">Belum ada produk.</p>';
 }
-function updStok(){$('#f_stok').classList.toggle('hide',!!document.querySelector('.vrow'))}
-function addVar(n,st){
+function updStok(){const h=!!document.querySelector('.vrow');$('#f_stok').classList.toggle('hide',h);$('#f_modal').classList.toggle('hide',h)}
+function addVar(n,st,m){
   const d=document.createElement('div');d.className='row vrow';
-  d.innerHTML='<input class="vn" placeholder="Varian (mis. Merah)"><input class="vs" type="number" inputmode="numeric" placeholder="Stok" style="max-width:110px"><button class="del" type="button">×</button>';
-  d.querySelector('.vn').value=n||'';d.querySelector('.vs').value=st===undefined?'':st;
+  d.innerHTML='<input class="vn" placeholder="Varian (mis. Merah)"><input class="vm" type="number" inputmode="numeric" placeholder="Modal" style="max-width:105px"><input class="vs" type="number" inputmode="numeric" placeholder="Stok" style="max-width:80px"><button class="del" type="button">×</button>';
+  d.querySelector('.vn').value=n||'';d.querySelector('.vm').value=m==null?'':m;d.querySelector('.vs').value=st===undefined?'':st;
   d.querySelector('button').onclick=()=>{d.remove();updStok()};
   $('#vars').appendChild(d);updStok();
 }
@@ -239,12 +239,12 @@ function resetForm(){['f_id','f_nama','f_harga','f_modal','f_stok','f_min'].forE
 function edit(id){
   const p=findP(id);resetForm();
   $('#f_id').value=p.id;$('#f_nama').value=p.nama;$('#f_harga').value=p.harga;$('#f_stok').value=p.stok;$('#f_min').value=p.min;$('#f_modal').value=p.modal||'';
-  (p.varian||[]).forEach(v=>addVar(v.n,v.s));updStok();
+  (p.varian||[]).forEach(v=>addVar(v.n,v.s,v.m!=null?v.m:p.modal));updStok();
   scrollTo({top:0,behavior:'smooth'});
 }
 async function saveProduct(){
   const nama=$('#f_nama').value.trim();if(!nama)return alert('Nama produk wajib diisi');
-  const varian=[...document.querySelectorAll('.vrow')].map(r=>({n:r.querySelector('.vn').value.trim(),s:+r.querySelector('.vs').value||0})).filter(x=>x.n);
+  const varian=[...document.querySelectorAll('.vrow')].map(r=>({n:r.querySelector('.vn').value.trim(),s:+r.querySelector('.vs').value||0,m:+r.querySelector('.vm').value||0})).filter(x=>x.n);
   if(new Set(varian.map(x=>x.n.toLowerCase())).size<varian.length)return alert('Nama varian tidak boleh kembar');
   const produk={id:$('#f_id').value||'P'+Date.now().toString(36),nama,harga:+$('#f_harga').value||0,stok:+$('#f_stok').value||0,min:+$('#f_min').value||0,modal:+$('#f_modal').value||0,varian};
   if(await act({action:'saveProduct',produk}))resetForm();
